@@ -1,16 +1,4 @@
 ---
-- name: Check if opencode-agent-skills plugin is configured
-  ansible.builtin.command:
-    cmd: "grep -q 'opencode-agent-skills' {{ ansible_facts['user_dir'] }}/.config/opencode/opencode.jsonc"
-  register: plugin_check
-  failed_when: false
-  changed_when: false
-
-- name: Install opencode-agent-skills plugin
-  ansible.builtin.command:
-    cmd: "opencode plugin opencode-agent-skills -g"
-  when: plugin_check.rc != 0
-
 - name: Check if skills lock file exists
   ansible.builtin.stat:
     path: "{{ ansible_facts['user_dir'] }}/.agents/.skill-lock.json"
