@@ -12,13 +12,14 @@ User just installed CachyOS (with Niri + Noctalia DE choice) and wants their mac
 - **`tasks/dotfiles.yml`** — uses the **triple-pass stow pattern** (copy → stow --adopt → copy). Do NOT change to a single-pass stow. The third copy is required because `stow --adopt` clobbers playbook versions with target's existing files on first run. See LRN-20260802-002.
 - **`files/dotfiles/mise/.config/mise/config.toml`** — pinned to `python = "3.12"` due to bugs with `python = "latest"` via mise. `node = "lts"`. No `minimum_release_age` (dropped to keep fresh).
 - **`files/dotfiles/zsh/.zshrc`** — zellij auto-attach block intentionally NOT present. Don't re-add.
-- **`files/dotfiles/noctalia/.config/noctalia/settings.json`** — `avatarImage` is intentionally `""`. Don't set a default.
+- **`templates/dotfiles/noctalia/.local/state/noctalia/settings.toml.j2`** — `avatar_path` is intentionally omitted (defaults to `""`). Don't set a personal avatar default.
 - **`files/dotfiles/bin/fullupdate.sh`** — the single canonical update script (pacman + yay + mise, no opam). No `upgrade-all.sh`, no `exportpkgs.sh`. Don't add more.
 
 ## Architecture
 
 ### Filesystem layout
-```
+
+```text
 GsCachyO-theday/
 ├── config.yml              # user-editable config (packages, dotfiles list, git identity)
 ├── main.yml                # single playbook, hosts: localhost
@@ -37,8 +38,8 @@ GsCachyO-theday/
 │   ├── slice-login.yml
 │   └── opencode-skills.yml
 ├── templates/
-│   ├── fail2ban/jail.d/
-│   └── noctalia-settings.j2
+│   ├── dotfiles/           # templated stow packages (ghostty, jj, noctalia)
+│   └── fail2ban/jail.d/
 └── files/
     ├── victorian-wallpaper.jpg
     ├── safe-skill-install.sh
@@ -58,15 +59,19 @@ GsCachyO-theday/
 ```
 
 ### `dotfiles/` package list
+
 Every directory under `files/dotfiles/` (except top-level scripts like `dotfiles.sh`) is a stow package. The `config.yml` `dotfiles:` list enumerates all of them. Adding a new package = create the dir, add to `dotfiles:` list, populate with dotfiles. Stow handles the rest.
 
 ### `bin/` scripts
+
 Scripts that should end up at `~/bin/` (on `$PATH`) live in `files/dotfiles/bin/`. They stow to `~/bin/<script>` when the `bin` package is in the `dotfiles:` list. Keep them simple and `chmod 755` after writing.
 
 ## Patterns
 
 ### Triple-pass stow (see LRN-20260802-002)
+
 `tasks/dotfiles.yml` does:
+
 1. Copy `files/dotfiles/<pkg>/` → `~/dotfiles/<pkg>/` (first round, sets intended versions)
 2. `stow --adopt -d ~/dotfiles -t ~ <pkg>` (symlinks, but may clobber intended with target's existing files)
 3. Copy `files/dotfiles/<pkg>/` → `~/dotfiles/<pkg>/` (second round, restores intended versions)
@@ -74,15 +79,19 @@ Scripts that should end up at `~/bin/` (on `$PATH`) live in `files/dotfiles/bin/
 If you change this to a single-pass stow, the playbook will silently corrupt configs on first run. Don't.
 
 ### Templatized paths
+
 All hardcoded user paths use `{{ ansible_facts['user_dir'] }}` (Jinja2), not literal `/home/<user>/`. Example: noctalia `wallpaper.directory` is `"{{ ansible_facts['user_dir'] }}/Pictures/Wallpapers"`. See LRN-20260802-003.
 
 ### CachyOS package decisions
+
 **Default to INCLUDING** a package in `pacman_pkgs` unless strong evidence it's in CachyOS base. The archived `CachyOS/calamares-config` `netinstall.yaml` is 2+ years out of date — `fuzzel` is in the live install but missing from the archive. Cross-reference with `pacman -Qqe` on a current install. See LRN-20260802-001, ERR-20260802-001.
 
 ### Single update script
+
 `files/dotfiles/bin/fullupdate.sh` is the only update script. Contents: `pacman -Syu && yay -Syu && mise upgrade`. No apt/brew/snap/flatpak (wrong OS). No opam. Drop `upgrade-all.sh`, `exportpkgs.sh`, `release` if added by mistake.
 
 ### Pinned vs latest in mise
+
 - `python = "3.12"` — pinned. `latest` has bugs.
 - `node = "lts"` — pinned to current LTS.
 - `mise = "latest"` — fine to track.
@@ -99,14 +108,14 @@ All hardcoded user paths use `{{ ansible_facts['user_dir'] }}` (Jinja2), not lit
 ## Common Modifications
 
 | Goal | Where to edit |
-|---|---|
+| --- | --- |
 | Add/remove pacman packages | `config.yml` `pacman_pkgs:` |
 | Add/remove AUR packages | `config.yml` `yay_pkgs:` |
 | Add/remove stow package | create dir under `files/dotfiles/`, add to `config.yml` `dotfiles:` |
 | Add/remove `~/bin/` script | create/remove in `files/dotfiles/bin/`, ensure `bin` in `dotfiles:` list |
-| Change terminal | `config.yml` `pacman_pkgs: kitty/kitty-terminfo` + `files/dotfiles/noctalia/.config/noctalia/settings.json` `appLauncher.terminalCommand` |
-| Change bar position | `files/dotfiles/noctalia/.config/noctalia/settings.json` `bar.position` |
-| Change wallpaper | `files/dotfiles/noctalia/.config/noctalia/settings.json` `wallpaper.directory` (templatized) |
+| Change terminal | `config.yml` `pacman_pkgs: kitty/kitty-terminfo` + `files/dotfiles/niri/.config/niri/cfg/keybinds.kdl` |
+| Change bar position | `templates/dotfiles/noctalia/.local/state/noctalia/settings.toml.j2` `[bar.default] position` |
+| Change wallpaper | `templates/dotfiles/noctalia/.config/noctalia/config.toml.j2` `wallpaper.directory` / `wallpaper.default.path` (templatized) |
 | Change default editor | `config.yml` `pacman_pkgs: neovim` (vim is also in base) |
 
 ## Lessons (Cross-Reference)

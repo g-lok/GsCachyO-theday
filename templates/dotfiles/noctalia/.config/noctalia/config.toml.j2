@@ -1,0 +1,23 @@
+[lockscreen]
+transition = [ "fade", "wipe", "disc", "stripes", "zoom", "honeycomb" ]
+
+[notification]
+layer = "top"
+
+[shell]
+polkit_agent = true
+
+[theme]
+builtin = "Rosé Pine"
+community_palette = "Oxocarbon"
+
+[wallpaper]
+directory = "{{ ansible_facts['user_dir'] }}/Pictures/Wallpapers"
+transition = [ "fade", "wipe", "disc", "stripes", "zoom", "honeycomb" ]
+
+[wallpaper.default]
+path = "{{ ansible_facts['user_dir'] }}/Pictures/Wallpapers/victorian-wallpaper.jpg"
+
+[widget.active_window]
+icon_size = 14.0
+type = "active_window"

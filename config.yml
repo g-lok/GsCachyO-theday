@@ -23,9 +23,14 @@ templated_dotfiles:
       dest: ".config/jj/config.toml",
     }
   - {
+      src: "noctalia/.config/noctalia/config.toml.j2",
+      pkg: "noctalia",
+      dest: ".config/noctalia/config.toml",
+    }
+  - {
       src: "noctalia/.local/state/noctalia/settings.toml.j2",
       pkg: "noctalia",
-      dest: ".local/state/noctalia/settings.toml.j2",
+      dest: ".local/state/noctalia/settings.toml",
     }
 
 dotfiles:
@@ -44,6 +49,7 @@ dotfiles:
   - mise
   - neovim
   - niri
+  - noctalia
   - npm
   - nushell
   - qalc

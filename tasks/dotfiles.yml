@@ -19,7 +19,9 @@
     directory_mode: '0755'
   loop: "{{ host_stow_packages }}"
   become_user: "{{ username }}"
-  when: host_stow_packages | length > 0
+  when:
+    - host_stow_packages | length > 0
+    - (playbook_dir ~ '/files/dotfiles/' ~ item) is directory
   tags: ["dotfiles"]
 
 - name: Ensure dotfile template destination directories exist
@@ -63,7 +65,9 @@
     directory_mode: '0755'
   loop: "{{ host_stow_packages }}"
   become_user: "{{ username }}"
-  when: host_stow_packages | length > 0
+  when:
+    - host_stow_packages | length > 0
+    - (playbook_dir ~ '/files/dotfiles/' ~ item) is directory
   tags: ["dotfiles"]
 
 - name: Template host-specific dotfiles final round (restores playbook versions)
