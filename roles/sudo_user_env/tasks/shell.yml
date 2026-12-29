@@ -1,0 +1,115 @@
+---
+- name: Ensure root Oh My Zsh cache directory exists
+  ansible.builtin.file:
+    path: "{{ _sudo_user_env_root_home }}/.cache/oh-my-zsh"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  become: true
+
+- name: Deploy root shared env script
+  ansible.builtin.template:
+    src: sudo-user-env.sh.j2
+    dest: "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh"
+    owner: root
+    group: root
+    mode: '0644'
+  become: true
+
+- name: Deploy root zshenv
+  ansible.builtin.template:
+    src: zshenv.j2
+    dest: "{{ _sudo_user_env_root_home }}/.zshenv"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  become: true
+
+- name: Deploy root zshrc
+  ansible.builtin.template:
+    src: zshrc.j2
+    dest: "{{ _sudo_user_env_root_home }}/.zshrc"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  become: true
+
+- name: Deploy root bashrc
+  ansible.builtin.template:
+    src: bashrc.j2
+    dest: "{{ _sudo_user_env_root_home }}/.bashrc"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  become: true
+
+- name: Deploy root bash_profile
+  ansible.builtin.template:
+    src: bash_profile.j2
+    dest: "{{ _sudo_user_env_root_home }}/.bash_profile"
+    owner: root
+    group: root
+    mode: '0644'
+    backup: true
+  become: true
+
+# ---------------------------------------------------------------------------
+# User .shellrc source updates (applied to ~/dotfiles/shellrc/.shellrc which is
+# symlinked into ~/.shellrc; also present in repo files/dotfiles/shellrc).
+# ---------------------------------------------------------------------------
+- name: Remove stale commented sudo alias and pbcopy block from user 02-aliases.sh
+  ansible.builtin.replace:
+    path: "{{ _sudo_user_env_home }}/dotfiles/shellrc/.shellrc/02-aliases.sh"
+    regexp: '(?m)^# alias sudo="sudo -E "\r?\n(?:#[^\n]*\r?\n)*?# fi[ \t]*(?:\r?\n){1,2}'
+    replace: ''
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0755'
+  become: true
+  when:
+    - sudo_user_env_aliases_enabled | bool
+    - _sudo_user_env_stat_shellrc_files.results[0].stat.exists | default(false)
+
+- name: Add alias-expanding sudo and opt-in senv to user 02-aliases.sh
+  ansible.builtin.blockinfile:
+    path: "{{ _sudo_user_env_home }}/dotfiles/shellrc/.shellrc/02-aliases.sh"
+    marker: '# {mark} sudo-user-env: alias expansion and senv'
+    insertafter: EOF
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0755'
+    block: |
+      # Expand next word as alias after sudo (native shell trailing-space alias expansion).
+      # Plain sudo execs binaries directly and never expands aliases; this handles `sudo nv ...`.
+      # Non-interactive shells ignore aliases, so scripts and Ansible are unaffected.
+      if [ -n "${ZSH_VERSION:-}" ]; then
+        [[ -o interactive ]] && alias sudo='sudo '
+      elif [ -n "${BASH_VERSION:-}" ]; then
+        shopt -s expand_aliases 2>/dev/null
+        alias sudo='sudo '
+      fi
+
+      # Opt-in full caller PATH + HOME passthrough (e.g. project .venv tools under sudo).
+      # Avoid for `pip install` / `mise install` / `npm install` (root-owned writes into HOME).
+      senv() {
+        command sudo env PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 "$@"
+      }
+  become: true
+  when:
+    - sudo_user_env_aliases_enabled | bool
+    - _sudo_user_env_stat_shellrc_files.results[0].stat.exists | default(false)
+
+- name: Skip opam env in 99-init.sh when running as root
+  ansible.builtin.replace:
+    path: "{{ _sudo_user_env_home }}/dotfiles/shellrc/.shellrc/99-init.sh"
+    replace: 'if [ "$(id -u)" -ne 0 ] && command -v opam &>/dev/null; then'
+    regexp: '^if command -v opam &>/dev/null; then$'
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0755'
+  become: true
+  when: _sudo_user_env_stat_shellrc_files.results[1].stat.exists | default(false)

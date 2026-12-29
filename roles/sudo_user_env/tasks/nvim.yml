@@ -1,0 +1,201 @@
+---
+# Non-destructive backups: only move real (non-symlink) paths that will be replaced.
+# Backups land in <root_home>/.sudo-user-env-backup/ (never deleted by this role).
+- name: Ensure backup and root parent directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ _sudo_user_env_root_home }}/.sudo-user-env-backup", mode: '0700' }
+    - { path: "{{ _sudo_user_env_root_home }}/.config", mode: '0755' }
+    - { path: "{{ _sudo_user_env_root_home }}/.local/share", mode: '0700' }
+  become: true
+
+- name: Stat existing root nvim config and data paths (no symlink follow)
+  ansible.builtin.stat:
+    path: "{{ item }}"
+    follow: false
+  loop:
+    - "{{ _sudo_user_env_root_home }}/.config/nvim"
+    - "{{ _sudo_user_env_root_home }}/.local/share/nvim"
+  register: _sudo_user_env_root_nvim_top_stats
+  become: true
+
+- name: Back up real root .config/nvim before symlinking
+  ansible.builtin.command:
+    argv:
+      - mv
+      - --backup=numbered
+      - -T
+      - "{{ _sudo_user_env_root_home }}/.config/nvim"
+      - "{{ _sudo_user_env_root_home }}/.sudo-user-env-backup/config-nvim"
+  changed_when: true
+  become: true
+  when:
+    - >-
+      (_sudo_user_env_root_nvim_top_stats.results[0].stat.exists | default(false)) or
+      (_sudo_user_env_root_nvim_top_stats.results[0].stat.islnk | default(false))
+    - not (_sudo_user_env_root_nvim_top_stats.results[0].stat.islnk | default(false))
+
+- name: Remove symlinked root .local/share/nvim (unlinks link only, never target)
+  ansible.builtin.file:
+    path: "{{ _sudo_user_env_root_home }}/.local/share/nvim"
+    state: absent
+  become: true
+  when: _sudo_user_env_root_nvim_top_stats.results[1].stat.islnk | default(false)
+
+- name: Back up non-directory root .local/share/nvim if present
+  ansible.builtin.command:
+    argv:
+      - mv
+      - --backup=numbered
+      - -T
+      - "{{ _sudo_user_env_root_home }}/.local/share/nvim"
+      - "{{ _sudo_user_env_root_home }}/.sudo-user-env-backup/local-share-nvim-file"
+  changed_when: true
+  become: true
+  when:
+    - _sudo_user_env_root_nvim_top_stats.results[1].stat.exists | default(false)
+    - not (_sudo_user_env_root_nvim_top_stats.results[1].stat.isdir | default(false))
+    - not (_sudo_user_env_root_nvim_top_stats.results[1].stat.islnk | default(false))
+
+# Keep /root/.local/share/nvim as a REAL root dir; leave non-shared subdirs (snacks, etc.) alone.
+# state/cache/shada/undo/swap are never symlinked so root state stays in /root.
+- name: Ensure root nvim data/state/cache are real root-local directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ _sudo_user_env_root_home }}/.local/share/nvim", mode: '0700' }
+    - { path: "{{ _sudo_user_env_root_home }}/.local/state/nvim", mode: '0700' }
+    - { path: "{{ _sudo_user_env_root_home }}/.cache/nvim", mode: '0700' }
+  become: true
+
+- name: Stat root shared nvim subdirectories before symlinking (no symlink follow)
+  ansible.builtin.stat:
+    path: "{{ _sudo_user_env_root_home }}/.local/share/nvim/{{ item }}"
+    follow: false
+  loop: "{{ sudo_user_env_nvim_shared_dirs }}"
+  register: _sudo_user_env_root_shared_stats
+  become: true
+
+- name: Back up real subdirectories that will become shared symlinks
+  ansible.builtin.command:
+    argv:
+      - mv
+      - --backup=numbered
+      - -T
+      - "{{ item.stat.path }}"
+      - "{{ _sudo_user_env_root_home }}/.sudo-user-env-backup/data-{{ item.item }}"
+  loop: "{{ _sudo_user_env_root_shared_stats.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  changed_when: true
+  become: true
+  when:
+    - (item.stat.exists | default(false)) or (item.stat.islnk | default(false))
+    - not (item.stat.islnk | default(false))
+
+# ---------------------------------------------------------------------------
+# Ensure shared subdir targets exist in user data dir (owned by user, never root)
+# and create targeted symlinks on root side.
+# ---------------------------------------------------------------------------
+- name: Ensure shared nvim data subdirs exist in user tree
+  ansible.builtin.file:
+    path: "{{ _sudo_user_env_home }}/.local/share/nvim/{{ item }}"
+    state: directory
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0755'
+  loop: "{{ sudo_user_env_nvim_shared_dirs }}"
+  become: true
+
+- name: Symlink root .config/nvim to user config (shares lazy-lock.json and lazyvim.json)
+  ansible.builtin.file:
+    path: "{{ _sudo_user_env_root_home }}/.config/nvim"
+    src: "{{ _sudo_user_env_home }}/.config/nvim"
+    state: link
+    follow: false
+    force: true
+  become: true
+
+- name: Symlink shared nvim plugin/LSP/parser/rocks subdirs into root data dir
+  ansible.builtin.file:
+    path: "{{ _sudo_user_env_root_home }}/.local/share/nvim/{{ item }}"
+    src: "{{ _sudo_user_env_home }}/.local/share/nvim/{{ item }}"
+    state: link
+    follow: false
+    force: true
+  loop: "{{ sudo_user_env_nvim_shared_dirs }}"
+  become: true
+
+# ---------------------------------------------------------------------------
+# Root write-guards: role-owned plugin file + idempotent patches to lazy.lua
+# ---------------------------------------------------------------------------
+- name: Ensure user nvim lua/plugins directory exists
+  ansible.builtin.file:
+    path: "{{ _sudo_user_env_home }}/.config/nvim/lua/plugins"
+    state: directory
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0755'
+  become: true
+
+- name: Deploy root-only Neovim guard plugin
+  ansible.builtin.copy:
+    src: sudo-guard.lua
+    dest: "{{ _sudo_user_env_home }}/.config/nvim/lua/plugins/sudo-guard.lua"
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0644'
+  become: true
+
+- name: Patch lazy.lua to skip bootstrap clone under root
+  ansible.builtin.replace:
+    path: "{{ _sudo_user_env_nvim_lazy_lua }}"
+    regexp: '^if not \(vim\.uv or vim\.loop\)\.fs_stat\(lazypath\) then$'
+    replace: 'if not (vim.uv or vim.loop).fs_stat(lazypath) and (vim.uv or vim.loop).getuid() ~= 0 then'
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0644'
+  become: true
+  when: _sudo_user_env_nvim_lazy_lua_exists | bool
+
+- name: Patch lazy.lua install.missing to disable plugin installs for root
+  ansible.builtin.replace:
+    path: "{{ _sudo_user_env_nvim_lazy_lua }}"
+    regexp: '(?m)^(\s*install\s*=\s*\{\s*)(?!\s*missing\b)'
+    replace: '\g<1>missing = (vim.uv or vim.loop).getuid() ~= 0, '
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0644'
+  become: true
+  when: _sudo_user_env_nvim_lazy_lua_exists | bool
+
+- name: Patch lazy.lua checker.enabled to disable background git fetch for root
+  ansible.builtin.replace:
+    path: "{{ _sudo_user_env_nvim_lazy_lua }}"
+    regexp: '(checker\s*=\s*\{[^}]*?enabled\s*=\s*)true'
+    replace: '\g<1>(vim.uv or vim.loop).getuid() ~= 0'
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0644'
+  become: true
+  when: _sudo_user_env_nvim_lazy_lua_exists | bool
+
+- name: Normalize any legacy geteuid call in lazy.lua to libuv getuid()
+  ansible.builtin.replace:
+    path: "{{ _sudo_user_env_nvim_lazy_lua }}"
+    regexp: 'vim\.fn\.geteuid\(\)|\(vim\.uv or vim\.loop\)\.geteuid\(\)'
+    replace: '(vim.uv or vim.loop).getuid()'
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0644'
+  become: true
+  when: _sudo_user_env_nvim_lazy_lua_exists | bool

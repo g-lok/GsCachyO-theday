@@ -1,0 +1,34 @@
+#!/bin/sh
+# Managed by Ansible (sudo-user-env). Root-safe mise shim dispatcher.
+# Reuses user's tool installs and config via symlinked installs + MISE_CONFIG_DIR,
+# while keeping MISE_DATA_DIR/ CACHE_DIR/ STATE_DIR root-local so root never writes into user dirs.
+set -eu
+
+tool=$(basename "$0")
+case "$tool" in
+  ''|*/*|sudo-user-env-shim)
+    printf 'sudo-user-env-shim: invalid tool name: %s\n' "$tool" >&2
+    exit 64
+    ;;
+esac
+
+MISE_DATA_DIR="${MISE_DATA_DIR:-{{ _sudo_user_env_root_home }}/.local/share/mise-sudo}"
+MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-{{ _sudo_user_env_home }}/.config/mise}"
+MISE_CACHE_DIR="${MISE_CACHE_DIR:-{{ _sudo_user_env_root_home }}/.cache/mise-sudo}"
+MISE_STATE_DIR="${MISE_STATE_DIR:-{{ _sudo_user_env_root_home }}/.local/state/mise-sudo}"
+MISE_TRUSTED_CONFIG_PATHS="${MISE_TRUSTED_CONFIG_PATHS:-{{ _sudo_user_env_home }}}"
+MISE_AUTO_INSTALL=false
+MISE_POETRY_AUTO_INSTALL=0
+MISE_POETRY_VENV_AUTO=0
+PYTHONDONTWRITEBYTECODE="${PYTHONDONTWRITEBYTECODE:-1}"
+unset __MISE_DIFF __MISE_SESSION
+export MISE_DATA_DIR MISE_CONFIG_DIR MISE_CACHE_DIR MISE_STATE_DIR MISE_TRUSTED_CONFIG_PATHS PYTHONDONTWRITEBYTECODE
+export MISE_AUTO_INSTALL MISE_POETRY_AUTO_INSTALL MISE_POETRY_VENV_AUTO
+
+shim="{{ _sudo_user_env_home }}/.local/share/mise/shims/$tool"
+if [ ! -x "$shim" ]; then
+  printf 'sudo-user-env-shim: user shim not found or not executable: %s\n' "$shim" >&2
+  exit 127
+fi
+
+exec "$shim" "$@"

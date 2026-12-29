@@ -1,0 +1,41 @@
+# Managed by Ansible (sudo-user-env). Sourced by root zshenv/zshrc/bashrc/bash_profile.
+# POSIX sh syntax only (compatible with dash, bash, zsh).
+# Does NOT change HOME, USER or LOGNAME: root keeps its own home/ssh/git config.
+
+unset __MISE_DIFF __MISE_SESSION
+{% if _sudo_user_env_mise_enabled %}
+MISE_DATA_DIR="{{ _sudo_user_env_root_home }}/.local/share/mise-sudo"
+MISE_CONFIG_DIR="{{ _sudo_user_env_home }}/.config/mise"
+MISE_SHIMS_DIR="{{ _sudo_user_env_home }}/.local/share/mise/shims"
+MISE_CACHE_DIR="{{ _sudo_user_env_root_home }}/.cache/mise-sudo"
+MISE_STATE_DIR="{{ _sudo_user_env_root_home }}/.local/state/mise-sudo"
+MISE_TRUSTED_CONFIG_PATHS="{{ _sudo_user_env_home }}"
+MISE_AUTO_INSTALL=false
+MISE_POETRY_AUTO_INSTALL=0
+MISE_POETRY_VENV_AUTO=0
+export MISE_DATA_DIR MISE_CONFIG_DIR MISE_SHIMS_DIR MISE_CACHE_DIR MISE_STATE_DIR MISE_TRUSTED_CONFIG_PATHS
+export MISE_AUTO_INSTALL MISE_POETRY_AUTO_INSTALL MISE_POETRY_VENV_AUTO
+{% endif %}
+PYTHONDONTWRITEBYTECODE=1
+export PYTHONDONTWRITEBYTECODE
+
+{% if _sudo_user_env_gopath %}
+GOPATH="{{ _sudo_user_env_gopath }}"
+export GOPATH
+{% endif %}
+
+# Prepend dirs (lowest priority listed first) so final PATH has highest priority first.
+_sudo_user_env_path_prepend() {
+  if [ -d "$1" ]; then
+    case ":$PATH:" in
+      *":$1:"*) ;;
+      *) PATH="$1:$PATH" ;;
+    esac
+  fi
+}
+
+{% for dir in _sudo_user_env_root_path_prepend %}
+_sudo_user_env_path_prepend "{{ dir }}"
+{% endfor %}
+unset -f _sudo_user_env_path_prepend
+export PATH

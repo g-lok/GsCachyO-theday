@@ -1,0 +1,316 @@
+---
+- name: Compute candidate target username
+  ansible.builtin.set_fact:
+    _sudo_user_env_target_user: >-
+      {%- set explicit = sudo_user_env_user | default('') | string -%}
+      {%- set candidates = [explicit, ansible_facts['user_id'] | default(''), lookup('ansible.builtin.env', 'SUDO_USER'), username | default('')] -%}
+      {%- set ns = namespace(u='') -%}
+      {%- for c in candidates -%}
+        {%- if ns.u == '' and c is not none and c | string != 'root' -%}
+          {%- set ns.u = c | string -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ ns.u }}
+
+- name: Ensure target username is non-root
+  ansible.builtin.assert:
+    that:
+      - _sudo_user_env_target_user | length > 0
+      - _sudo_user_env_target_user != 'root'
+    fail_msg: "sudo-user-env: set sudo_user_env_user explicitly when play runs as root without username var."
+  become: false
+
+- name: Look up passwd entries for target user and root
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ item }}"
+  loop:
+    - "{{ _sudo_user_env_target_user }}"
+    - root
+  register: _sudo_user_env_passwd
+  become: true
+
+- name: Set resolved target home and root home
+  ansible.builtin.set_fact:
+    _sudo_user_env_root_home: "{{ _sudo_user_env_passwd.results[1]['ansible_facts']['getent_passwd']['root'][4] }}"
+    _sudo_user_env_home: >-
+      {{ (sudo_user_env_home | default('') | string) if (sudo_user_env_home | default('') | string | length > 0)
+         else _sudo_user_env_passwd.results[0]['ansible_facts']['getent_passwd'][_sudo_user_env_target_user][4] }}
+
+- name: Stat target home directory
+  ansible.builtin.stat:
+    path: "{{ _sudo_user_env_home }}"
+  register: _sudo_user_env_home_stat
+  become: true
+
+- name: Validate target user/home and root home boundaries
+  ansible.builtin.assert:
+    that:
+      - _sudo_user_env_home_stat.stat.exists | default(false)
+      - _sudo_user_env_home_stat.stat.isdir | default(false)
+      - (_sudo_user_env_home_stat.stat.uid | default(0)) | int != 0
+      - _sudo_user_env_home != '/'
+      - _sudo_user_env_home != _sudo_user_env_root_home
+    fail_msg: "sudo-user-env: unsafe user/home mapping (target_user={{ _sudo_user_env_target_user }}, home={{ _sudo_user_env_home }})"
+  become: false
+
+- name: Set target group name from home directory
+  ansible.builtin.set_fact:
+    _sudo_user_env_group: "{{ _sudo_user_env_home_stat.stat.gr_name | default('root') }}"
+
+# ---------------------------------------------------------------------------
+# Capability probes (read-only, root so /root and 0710 home dirs are readable)
+# ---------------------------------------------------------------------------
+- name: Stat user mise shims directory
+  ansible.builtin.stat:
+    path: "{{ _sudo_user_env_home }}/.local/share/mise/shims"
+  register: _sudo_user_env_stat_mise_shims
+  become: true
+
+- name: Decide whether mise integration is enabled
+  ansible.builtin.set_fact:
+    _sudo_user_env_mise_enabled: >-
+      {{ (sudo_user_env_mise | default('auto') | string | lower == 'true') or
+         ((sudo_user_env_mise | default('auto') | string | lower) == 'auto' and (_sudo_user_env_stat_mise_shims.stat.isdir | default(false))) }}
+
+- name: Discover user mise shims
+  ansible.builtin.find:
+    paths: "{{ _sudo_user_env_home }}/.local/share/mise/shims"
+    file_type: any
+    recurse: false
+  register: _sudo_user_env_find_mise_shims
+  become: true
+  when: _sudo_user_env_mise_enabled
+
+- name: Compute safe mise shim names
+  ansible.builtin.set_fact:
+    _sudo_user_env_mise_shim_names: >-
+      {{ _sudo_user_env_find_mise_shims.files | default([])
+         | map(attribute='path') | map('regex_replace', '^.*/', '')
+         | select('match', '^[A-Za-z0-9][A-Za-z0-9._+-]*$') | sort | list }}
+
+- name: Stat standard user bin directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ _sudo_user_env_home }}/.local/bin"
+    - "{{ _sudo_user_env_home }}/bin"
+    - "{{ _sudo_user_env_home }}/.opam/default/bin"
+    - "{{ _sudo_user_env_home }}/Go/bin"
+    - "{{ _sudo_user_env_home }}/go/bin"
+  register: _sudo_user_env_stat_user_bins
+  become: true
+
+- name: Stat Homebrew brew binaries
+  ansible.builtin.stat:
+    path: "{{ item }}/bin/brew"
+  loop: "{{ sudo_user_env_homebrew_prefixes }}"
+  register: _sudo_user_env_stat_brew_bins
+  become: true
+
+- name: Compute candidate Homebrew bin and sbin directories
+  ansible.builtin.set_fact:
+    _sudo_user_env_brew_dir_candidates: >-
+      {%- set ns = namespace(d=[]) -%}
+      {%- for r in _sudo_user_env_stat_brew_bins.results -%}
+        {%- if r.stat.exists -%}
+          {%- set _ = ns.d.append(r.item ~ '/bin') -%}
+          {%- set _ = ns.d.append(r.item ~ '/sbin') -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ ns.d }}
+
+- name: Stat candidate Homebrew bin and sbin directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ _sudo_user_env_brew_dir_candidates }}"
+  register: _sudo_user_env_stat_brew_dirs
+  become: true
+
+- name: Compute ordered existing user bins and Homebrew bins
+  ansible.builtin.set_fact:
+    _sudo_user_env_user_bins_existing: >-
+      {{ _sudo_user_env_stat_user_bins.results
+         | selectattr('stat.exists', 'equalto', true) | selectattr('stat.isdir', 'equalto', true)
+         | map(attribute='item') | list }}
+    _sudo_user_env_brew_bins_existing: >-
+      {{ _sudo_user_env_stat_brew_dirs.results | default([])
+         | selectattr('stat.exists', 'equalto', true) | selectattr('stat.isdir', 'equalto', true)
+         | map(attribute='item') | list }}
+
+- name: Stat user .cargo/bin (interactive last-resort PATH only)
+  ansible.builtin.stat:
+    path: "{{ _sudo_user_env_home }}/.cargo/bin"
+  register: _sudo_user_env_stat_cargo_bin
+  become: true
+
+- name: Stat user GOPATH candidates
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ _sudo_user_env_home }}/Go"
+    - "{{ _sudo_user_env_home }}/go"
+  register: _sudo_user_env_stat_gopath
+  become: true
+
+- name: Compute GOPATH and cargo bin availability
+  ansible.builtin.set_fact:
+    _sudo_user_env_gopath: >-
+      {%- set ns = namespace(g='') -%}
+      {%- for r in _sudo_user_env_stat_gopath.results -%}
+        {%- if r.stat.get('isdir', false) and ns.g == '' -%}{% set ns.g = r.item %}{%- endif -%}
+      {%- endfor -%}
+      {{ ns.g }}
+    _sudo_user_env_cargo_bin: >-
+      {{ (_sudo_user_env_home ~ '/.cargo/bin') if (_sudo_user_env_stat_cargo_bin.stat.isdir | default(false)) else '' }}
+
+# ---------------------------------------------------------------------------
+# PATH composition
+# secure_path (plain sudo): system dirs first (so python3/git/node stay system),
+# then mise wrapper farm, user bin dirs, Homebrew bin/sbin.
+# cargo/bin intentionally excluded from secure_path (rustup proxy uses root rustup home).
+# ---------------------------------------------------------------------------
+- name: Compute secure_path and interactive root PATH entries
+  ansible.builtin.set_fact:
+    _sudo_user_env_secure_path: >-
+      {{ (['/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin']
+          + ([sudo_user_env_shim_dir] if _sudo_user_env_mise_enabled else [])
+          + _sudo_user_env_user_bins_existing
+          + _sudo_user_env_brew_bins_existing) | unique | list }}
+    _sudo_user_env_root_path_desired: >-
+      {%- set ns = namespace(p=[]) -%}
+      {%- if _sudo_user_env_mise_enabled -%}
+        {%- set _ = ns.p.append(sudo_user_env_shim_dir) -%}
+        {%- set _ = ns.p.append(_sudo_user_env_home ~ '/.local/share/mise/shims') -%}
+      {%- endif -%}
+      {%- for d in _sudo_user_env_user_bins_existing + _sudo_user_env_brew_bins_existing -%}
+        {%- set _ = ns.p.append(d) -%}
+      {%- endfor -%}
+      {%- if _sudo_user_env_cargo_bin != '' -%}{%- set _ = ns.p.append(_sudo_user_env_cargo_bin) -%}{%- endif -%}
+      {{ ns.p | unique | list }}
+
+- name: Compute prepend order for POSIX env script
+  ansible.builtin.set_fact:
+    _sudo_user_env_root_path_prepend: "{{ _sudo_user_env_root_path_desired | reverse | list }}"
+
+# ---------------------------------------------------------------------------
+# Oh My Zsh probe (share code + existing non-updater plugins, root-local cache)
+# ---------------------------------------------------------------------------
+- name: Stat user Oh My Zsh entry point
+  ansible.builtin.stat:
+    path: "{{ _sudo_user_env_home }}/.oh-my-zsh/oh-my-zsh.sh"
+  register: _sudo_user_env_stat_omz
+  become: true
+
+- name: Set OMZ enablement from probe
+  ansible.builtin.set_fact:
+    _sudo_user_env_omz_enabled: "{{ _sudo_user_env_stat_omz.stat.exists | default(false) }}"
+
+- name: Stat user .zshrc
+  ansible.builtin.stat:
+    path: "{{ _sudo_user_env_home }}/.zshrc"
+  register: _sudo_user_env_stat_user_zshrc
+  become: true
+
+- name: Read user .zshrc when present
+  ansible.builtin.slurp:
+    src: "{{ _sudo_user_env_home }}/.zshrc"
+  register: _sudo_user_env_slurp_zshrc
+  become: true
+  when: _sudo_user_env_stat_user_zshrc.stat.exists | default(false)
+
+- name: Stat user OMZ plugin directories
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ _sudo_user_env_home }}/.oh-my-zsh/custom/plugins"
+    - "{{ _sudo_user_env_home }}/.oh-my-zsh/plugins"
+  register: _sudo_user_env_stat_omz_plugin_dirs
+  become: true
+
+- name: Compute existing OMZ plugin parent paths
+  ansible.builtin.set_fact:
+    _sudo_user_env_omz_plugin_paths: >-
+      {{ _sudo_user_env_stat_omz_plugin_dirs.results
+         | selectattr('stat.exists', 'equalto', true) | selectattr('stat.isdir', 'equalto', true)
+         | map(attribute='item') | list }}
+
+- name: Find available OMZ plugin directories
+  ansible.builtin.find:
+    paths: "{{ _sudo_user_env_omz_plugin_paths }}"
+    file_type: directory
+    recurse: false
+  register: _sudo_user_env_find_omz_plugins
+  become: true
+  when:
+    - _sudo_user_env_omz_enabled | bool
+    - _sudo_user_env_omz_plugin_paths | length > 0
+
+- name: Compute root-safe OMZ plugin list
+  ansible.builtin.set_fact:
+    _sudo_user_env_omz_plugins: >-
+      {%- set plist = (_sudo_user_env_slurp_zshrc.content | default('') | b64decode)
+                      | regex_findall('(?m)^\\s*plugins=\\(([^)]*)\\)') -%}
+      {%- set requested = (plist[0] if (plist | length > 0 and plist[0] is string) else '').split() -%}
+      {%- set available = _sudo_user_env_find_omz_plugins.files | default([]) | map(attribute='path') | map('regex_replace', '^.*/', '') | list -%}
+      {%- set ns = namespace(p=[]) -%}
+      {%- for p in requested -%}
+        {%- if p in available and p not in ['ohmyzsh-full-autoupdate', 'auto-update'] and p is match('^[A-Za-z0-9][A-Za-z0-9_-]*$') -%}
+          {%- set _ = ns.p.append(p) -%}
+        {%- endif -%}
+      {%- endfor -%}
+      {{ ns.p }}
+
+# ---------------------------------------------------------------------------
+# Neovim and .shellrc probes
+# ---------------------------------------------------------------------------
+- name: Stat user Neovim config and lazy.lua
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ _sudo_user_env_home }}/.config/nvim"
+    - "{{ _sudo_user_env_home }}/.config/nvim/lua/config/lazy.lua"
+  register: _sudo_user_env_stat_nvim_files
+  become: true
+
+- name: Set Neovim feature flags from probes
+  ansible.builtin.set_fact:
+    _sudo_user_env_nvim_config_exists: "{{ _sudo_user_env_stat_nvim_files.results[0].stat.isdir | default(false) }}"
+    _sudo_user_env_nvim_lazy_lua: "{{ _sudo_user_env_home }}/.config/nvim/lua/config/lazy.lua"
+    _sudo_user_env_nvim_lazy_lua_exists: "{{ _sudo_user_env_stat_nvim_files.results[1].stat.isreg | default(false) }}"
+
+- name: Stat user dotfiles shellrc files
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - "{{ _sudo_user_env_home }}/dotfiles/shellrc/.shellrc/02-aliases.sh"
+    - "{{ _sudo_user_env_home }}/dotfiles/shellrc/.shellrc/99-init.sh"
+  register: _sudo_user_env_stat_shellrc_files
+  become: true
+
+- name: Include sudoers drop-in tasks
+  ansible.builtin.include_tasks: sudoers.yml
+  when:
+    - sudo_user_env_enabled | bool
+    - sudo_user_env_sudoers_enabled | bool
+  tags: [sudo-user-env, sudo, sudoers]
+
+- name: Include mise shim wrapper tasks
+  ansible.builtin.include_tasks: mise.yml
+  when: sudo_user_env_enabled | bool
+  tags: [sudo-user-env, mise]
+
+- name: Include root shell and shellrc tasks
+  ansible.builtin.include_tasks: shell.yml
+  when:
+    - sudo_user_env_enabled | bool
+    - sudo_user_env_shell_enabled | bool
+  tags: [sudo-user-env, shell]
+
+- name: Include Neovim sharing tasks
+  ansible.builtin.include_tasks: nvim.yml
+  when:
+    - sudo_user_env_enabled | bool
+    - sudo_user_env_nvim_enabled | bool
+    - _sudo_user_env_nvim_config_exists | bool
+  tags: [sudo-user-env, nvim]

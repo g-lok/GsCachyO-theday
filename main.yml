@@ -260,3 +260,9 @@
       ansible.builtin.command:
         cmd: "gh extension install dlvhdr/gh-dash"
         creates: "{{ ansible_facts['user_dir'] }}/.local/share/gh/extensions/gh-dash"
+
+    - name: Sudo user environment (PATH, mise, Neovim, shell)
+      ansible.builtin.include_role:
+        name: sudo_user_env
+      tags: ["sudo-user-env"]
+      when: ansible_facts['system'] == 'Linux'

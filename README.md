@@ -52,7 +52,7 @@ I'll write up more comprehensive docs at some point, but for now:
 1. If changing the kitty theme with `kitty +kitten themes`, **make sure** you export the theme as a **theme file**, and just source it at the bottom of the kitty config yourself (check current config and dir to see how it is supposed to look), so it doesn't clobber and bork the rest of the kitty config I painstakingly put together (it **will break**, I promise).
 1. You can disable the console prompt **vim mode** in zsh by removing the oh-my-zsh plugin loaded in `~/.zshrc`. I don't recommend it though, vim mode is awesome. Note that I re-enabled the regular zsh `<Esc>.` "cycle last argument" functionality with `<Ctrl>+x, .`. Also, you can bring up a zsh history fuzzy search with `<Ctrl>+r`.
 1. You can change the cli prompt by editing the `~/dotfiles/starship/.config/starship.toml`.
-1. There's a variable in `config.yml` containing the contents of a modified sudoers that will make your local env available when using sudo. Run `sudo visudo` to put those changes in there, if you want. You may also have to symlink some files/dirs from your home to `/root/` for everything to work, I dunno. Dangerous, but trust me, you'll want all your paths, aliases, most env vars, your full `neovim` setup, etc. available with `sudo`.
+1. `sudo` is already wired to your user environment by the `sudo_user_env` role (tag `sudo-user-env`, included at the end of `main.yml`) — no manual `visudo` edits needed. Plain `sudo` gets your scripts, mise tools (`go`, `terraform`, etc.), Homebrew paths and shared Neovim setup while keeping `HOME=/root` and system `python3`/`git` first. In your interactive shell `sudo nv ...` works via alias expansion, and `senv` is available for opt-in `PATH`/`HOME` passthrough. Full details, tradeoffs and rollback steps are in [`SUDO_USER_ENV.md`](SUDO_USER_ENV.md).
 1. To create a new poetry/python/mise project, use the helper `newpproj.sh` script with the name of your new project as the first argument. If you rock with `uv` instead, use `newuvproj.sh`.
 1. For fancy terminal multiplexing, I use `zellij`. Entering the standard `zellij` command will load my custom 3-pane layout, but if you want a vanilla default window, use the `zd` alias. [Learn](https://zellij.dev/) all the cool things it can do and review the keymaps in the config file. Resizing panes keymaps might be broken, just use your mouse to drag them around for now.
 1. Use `sesh` to manage `zellij/tmux` sessions.
@@ -72,7 +72,7 @@ There's probably things I set up that I forgot about, but this should cover MOST
 - Change localsend to launch with niri instead of the in-app setting, doesn't seem to work.
 - Changing `/boot/limine.conf` to something you like. I set a custom theme on mine by copying my wallpaper and the `AIXOID8.F12` font into `/boot/`, then putting this at the top of `/boot/limine.conf`:
 
-  ```
+  ```text
   timeout: 5
   default_entry: 2
   remember_last_entry: yes

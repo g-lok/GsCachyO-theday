@@ -1,0 +1,29 @@
+# Managed by Ansible (sudo-user-env). Root bash shell mirrors user's .shellrc safely.
+if [ -r "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh" ]; then
+  . "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh"
+fi
+
+case $- in
+  *i*) ;;
+  *) return ;;
+esac
+
+if [ -z "${PS1:-}" ]; then
+  PS1='\u@\h:\w\$ '
+fi
+export HISTFILE="{{ _sudo_user_env_root_home }}/.bash_history"
+
+if [ -d "{{ _sudo_user_env_home }}/.shellrc" ]; then
+  for file in "{{ _sudo_user_env_home }}"/.shellrc/*.sh; do
+    [ -e "$file" ] || continue
+    . "$file"
+  done
+fi
+
+if [ -r "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh" ]; then
+  . "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh"
+fi
+
+if [ -f "{{ _sudo_user_env_home }}/bin/dump_keymaps.lua" ]; then
+  alias nvim-keys="nvim --headless -c 'luafile {{ _sudo_user_env_home }}/bin/dump_keymaps.lua' -c 'qa'"
+fi

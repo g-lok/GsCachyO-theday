@@ -1,0 +1,35 @@
+---
+# Master toggle and feature toggles
+sudo_user_env_enabled: true
+sudo_user_env_sudoers_enabled: true
+sudo_user_env_nvim_enabled: true
+sudo_user_env_shell_enabled: true
+sudo_user_env_aliases_enabled: true
+
+# auto: enable when <user_home>/.local/share/mise/shims exists; true/false force on/off
+sudo_user_env_mise: auto
+
+# Explicit target user/home. Empty -> resolved via getent from non-root gathered user (or `username`).
+sudo_user_env_user: ""
+sudo_user_env_home: ""
+
+# Sudoers drop-in: must not contain '.' or end with '~' (sudo skips such filenames in sudoers.d).
+sudo_user_env_sudoers_file: /etc/sudoers.d/10-sudo-user-env
+
+# Mise shim wrapper paths (root-owned, never user-writable)
+sudo_user_env_shim_dispatcher: /usr/local/libexec/sudo-user-env-shim
+sudo_user_env_shim_dir: /usr/local/libexec/sudo-user-env-shims
+
+# Homebrew prefixes probed on target; prefix included when <prefix>/bin/brew exists.
+# Covers system-wide Linuxbrew (used on gpi/gmedia/macos linuxbrew) and user-local ~/.linuxbrew.
+sudo_user_env_homebrew_prefixes:
+  - /home/linuxbrew/.linuxbrew
+  - "{{ _sudo_user_env_home }}/.linuxbrew"
+
+# Subdirectories of <user_home>/.local/share/nvim symlinked into root's data dir.
+# Only shared read-mostly tool/plugin trees; shada/undo/swap/state/cache stay root-local.
+sudo_user_env_nvim_shared_dirs:
+  - lazy
+  - lazy-rocks
+  - mason
+  - site

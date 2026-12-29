@@ -1,0 +1,49 @@
+# Managed by Ansible (sudo-user-env). Root interactive zsh mirrors user's shell safely.
+# Shares Oh My Zsh code/plugins and .shellrc snippets; keeps root cache/history/home local.
+
+if [ -r "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh" ]; then
+  . "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh"
+fi
+
+{% if _sudo_user_env_omz_enabled %}
+export ZSH="{{ _sudo_user_env_home }}/.oh-my-zsh"
+export ZSH_CUSTOM="$ZSH/custom"
+export ZSH_CACHE_DIR="{{ _sudo_user_env_root_home }}/.cache/oh-my-zsh"
+export ZSH_COMPDUMP="$ZSH_CACHE_DIR/.zcompdump-$ZSH_VERSION"
+# Root intentionally loads OMZ code/plugins owned by target user; skip compaudit ownership noise.
+# Completion cache itself still lives root-locally in ZSH_CACHE_DIR.
+export ZSH_DISABLE_COMPFIX=true
+export DISABLE_AUTO_UPDATE=true
+export DISABLE_UPDATE_PROMPT=true
+zstyle ':omz:update' mode disabled 2>/dev/null || true
+
+ZSH_THEME=""
+plugins=({{ _sudo_user_env_omz_plugins | join(' ') }})
+
+source "$ZSH/oh-my-zsh.sh"
+
+{% if 'zsh-vi-mode' in _sudo_user_env_omz_plugins %}
+# Restore last-argument cycle under zsh-vi-mode (same binding as user .zshrc).
+zvm_after_init_commands+=('bindkey "^X." insert-last-word')
+{% endif %}
+{% endif %}
+
+# Load user's shell snippets (aliases, functions, tool init). No gnome-keyring or root opam env.
+if [ -d "{{ _sudo_user_env_home }}/.shellrc" ]; then
+  for file in "{{ _sudo_user_env_home }}"/.shellrc/*.sh(N); do
+    [ -e "$file" ] || continue
+    source "$file"
+  done
+fi
+
+# Re-apply root-safe env after .shellrc (00-PATH.sh / 99-init.sh expand $HOME=/root).
+if [ -r "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh" ]; then
+  . "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh"
+fi
+typeset -U path PATH
+export HISTFILE="{{ _sudo_user_env_root_home }}/.zsh_history"
+
+# Fix alias expanded against $HOME=/root when defined in 02-aliases.sh.
+if [ -f "{{ _sudo_user_env_home }}/bin/dump_keymaps.lua" ]; then
+  alias nvim-keys="nvim --headless -c 'luafile {{ _sudo_user_env_home }}/bin/dump_keymaps.lua' -c 'qa'"
+fi

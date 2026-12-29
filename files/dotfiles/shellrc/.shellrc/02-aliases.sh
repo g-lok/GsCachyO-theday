@@ -120,3 +120,20 @@ alias jjt="jj tag"
 alias jjtd="jj tag delete"
 alias jjtl="jj tag list"
 alias jju="jj undo"
+# BEGIN sudo-user-env: alias expansion and senv
+# Expand next word as alias after sudo (native shell trailing-space alias expansion).
+# Plain sudo execs binaries directly and never expands aliases; this handles `sudo nv ...`.
+# Non-interactive shells ignore aliases, so scripts and Ansible are unaffected.
+if [ -n "${ZSH_VERSION:-}" ]; then
+  [[ -o interactive ]] && alias sudo='sudo '
+elif [ -n "${BASH_VERSION:-}" ]; then
+  shopt -s expand_aliases 2>/dev/null
+  alias sudo='sudo '
+fi
+
+# Opt-in full caller PATH + HOME passthrough (e.g. project .venv tools under sudo).
+# Avoid for `pip install` / `mise install` / `npm install` (root-owned writes into HOME).
+senv() {
+  command sudo env PATH="$PATH" HOME="$HOME" PYTHONDONTWRITEBYTECODE=1 "$@"
+}
+# END sudo-user-env: alias expansion and senv

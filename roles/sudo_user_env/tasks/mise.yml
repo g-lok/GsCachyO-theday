@@ -1,0 +1,114 @@
+---
+- name: Ensure user mise installs directory exists (owned by user)
+  ansible.builtin.file:
+    path: "{{ _sudo_user_env_home }}/.local/share/mise/installs"
+    state: directory
+    owner: "{{ _sudo_user_env_target_user }}"
+    group: "{{ _sudo_user_env_group }}"
+    mode: '0755'
+  become: true
+  when: _sudo_user_env_mise_enabled
+
+- name: Ensure root-local mise data/cache/state directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  loop:
+    - "{{ _sudo_user_env_root_home }}/.local/share/mise-sudo"
+    - "{{ _sudo_user_env_root_home }}/.cache/mise-sudo"
+    - "{{ _sudo_user_env_root_home }}/.local/state/mise-sudo"
+  become: true
+  when: _sudo_user_env_mise_enabled
+
+- name: Point root mise-sudo installs at shared user installs
+  ansible.builtin.file:
+    path: "{{ _sudo_user_env_root_home }}/.local/share/mise-sudo/installs"
+    src: "{{ _sudo_user_env_home }}/.local/share/mise/installs"
+    state: link
+    follow: false
+    force: true
+  become: true
+  when: _sudo_user_env_mise_enabled
+
+- name: Ensure parent directory for mise shim dispatcher exists
+  ansible.builtin.file:
+    path: "{{ sudo_user_env_shim_dispatcher | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+  when: _sudo_user_env_mise_enabled
+
+- name: Deploy mise shim dispatcher
+  ansible.builtin.template:
+    src: mise-shim.j2
+    dest: "{{ sudo_user_env_shim_dispatcher }}"
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+  when: _sudo_user_env_mise_enabled
+
+- name: Ensure mise shim farm directory exists
+  ansible.builtin.file:
+    path: "{{ sudo_user_env_shim_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  become: true
+  when: _sudo_user_env_mise_enabled
+
+- name: Reconcile mise wrapper farm links and prune stale dispatcher links
+  ansible.builtin.shell: |
+    set -eu
+    changed=0
+    dispatcher="$SUE_DISPATCHER"
+    farm="$SUE_FARM"
+    names=" $SUE_NAMES "
+    for name in $SUE_NAMES; do
+      dst="$farm/$name"
+      if [ "$(readlink "$dst" 2>/dev/null || true)" != "$dispatcher" ]; then
+        if [ -e "$dst" ] || [ -L "$dst" ]; then
+          rm -f "$dst"
+        fi
+        ln -s "$dispatcher" "$dst"
+        changed=1
+      fi
+    done
+    for link in "$farm"/*; do
+      [ -L "$link" ] || continue
+      [ "$(readlink "$link" 2>/dev/null || true)" = "$dispatcher" ] || continue
+      name=${link##*/}
+      case "$names" in
+        *" $name "*) ;;
+        *) rm -f "$link"; changed=1 ;;
+      esac
+    done
+    if [ "$changed" -eq 1 ]; then
+      printf 'SUE_FARM_CHANGED\n'
+    fi
+  environment:
+    SUE_DISPATCHER: "{{ sudo_user_env_shim_dispatcher }}"
+    SUE_FARM: "{{ sudo_user_env_shim_dir }}"
+    SUE_NAMES: "{{ _sudo_user_env_mise_shim_names | join(' ') }}"
+  args:
+    executable: /bin/sh
+  register: _sudo_user_env_farm_reconcile
+  changed_when: "'SUE_FARM_CHANGED' in _sudo_user_env_farm_reconcile.stdout_lines"
+  become: true
+  when: _sudo_user_env_mise_enabled
+
+- name: Remove mise farm and dispatcher when mise disabled on this host
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "{{ sudo_user_env_shim_dir }}"
+    - "{{ sudo_user_env_shim_dispatcher }}"
+  become: true
+  when: not _sudo_user_env_mise_enabled

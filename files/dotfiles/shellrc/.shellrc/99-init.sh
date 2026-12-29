@@ -15,7 +15,7 @@ if command -v starship &>/dev/null; then
   eval "$(starship init "$myshell")"
 fi
 
-if command -v opam &>/dev/null; then
+if [ "$(id -u)" -ne 0 ] && command -v opam &>/dev/null; then
   eval "$(opam env)"
 fi
 

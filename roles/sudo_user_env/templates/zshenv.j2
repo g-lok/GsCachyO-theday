@@ -1,0 +1,5 @@
+# Managed by Ansible (sudo-user-env).
+# Read by every root zsh (login, interactive, `sudo zsh -c`).
+if [ -r "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh" ]; then
+  . "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh"
+fi

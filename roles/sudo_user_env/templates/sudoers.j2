@@ -1,0 +1,8 @@
+# Managed by Ansible (sudo-user-env role). Do not edit manually.
+# Exposes user's CLI tools, scripts, Homebrew and mise shims to plain `sudo`.
+# System dirs come first so `sudo python3`, `sudo git`, `sudo node` resolve system binaries.
+# HOME is intentionally NOT kept: plain sudo keeps HOME=/root to avoid root-owned files in user home.
+Defaults secure_path="{{ _sudo_user_env_secure_path | join(':') }}"
+
+# Keep editor and terminal metadata across sudo; do not keep HOME, USER, LOGNAME, XDG_* or MISE_*.
+Defaults env_keep += "EDITOR VISUAL SUDO_EDITOR TERM COLORTERM"

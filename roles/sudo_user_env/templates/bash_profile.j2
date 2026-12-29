@@ -1,0 +1,7 @@
+# Managed by Ansible (sudo-user-env). Bash login shells get root-safe user PATH/env too.
+if [ -r "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh" ]; then
+  . "{{ _sudo_user_env_root_home }}/.sudo-user-env.sh"
+fi
+if [ -r "{{ _sudo_user_env_root_home }}/.bashrc" ]; then
+  . "{{ _sudo_user_env_root_home }}/.bashrc"
+fi

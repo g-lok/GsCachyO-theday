@@ -1,0 +1,33 @@
+---
+- name: Locate visudo binary (usr-merge vs non-merged sbin)
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /usr/sbin/visudo
+    - /usr/bin/visudo
+  register: _sudo_user_env_visudo_stats
+  become: true
+
+- name: Compute visudo path
+  ansible.builtin.set_fact:
+    _sudo_user_env_visudo_bin: >-
+      {{ (_sudo_user_env_visudo_stats.results
+          | selectattr('stat.exists', 'equalto', true)
+          | map(attribute='item') | first) | default('') }}
+
+- name: Assert visudo binary found
+  ansible.builtin.assert:
+    that:
+      - _sudo_user_env_visudo_bin | length > 0
+    fail_msg: "sudo-user-env: visudo not found in /usr/sbin or /usr/bin; install sudo before enabling sudoers."
+  become: false
+
+- name: Deploy sudo-user-env sudoers drop-in
+  ansible.builtin.template:
+    src: sudoers.j2
+    dest: "{{ sudo_user_env_sudoers_file }}"
+    owner: root
+    group: root
+    mode: '0440'
+    validate: "{{ _sudo_user_env_visudo_bin }} -cf %s"
+  become: true
